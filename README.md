@@ -38,7 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/AM-QAQ/git-install/main/scripts/ins
 | Windows | ARM64 安装程序 | [git-windows-arm64-setup.exe](../../releases/latest/download/git-windows-arm64-setup.exe) |
 | Linux | 官方源码包 | [前往 Releases](../../releases/latest) |
 
-> 安装包由 GitHub Actions 每周一北京时间 10:00 自动从 Git 官方同步到 [Releases](../../releases/latest)。macOS 官方已不再提供独立安装包，请按下方步骤使用命令行工具或 Homebrew 安装。
+> 安装包由 GitHub Actions 每两周（每月 1 日、15 日 10:00）自动检查 Git 官方更新并同步到 [Releases](../../releases/latest)，无更新自动跳过。macOS 官方已不再提供独立安装包，请按下方步骤使用命令行工具或 Homebrew 安装。
 
 ---
 
