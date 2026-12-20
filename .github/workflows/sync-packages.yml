@@ -1,0 +1,135 @@
+name: 同步 Git 官方安装包
+
+on:
+  schedule:
+    # 每周一 02:00 UTC = 北京时间 10:00
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: '即使该版本的 Release 已存在，也重新下载并覆盖上传'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-git-packages
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FORCE: ${{ inputs.force || false }}
+    steps:
+      - name: 检查官方下载地址是否可用
+        run: |
+          set -euo pipefail
+          check() {
+            local url="$1" code
+            code="$(curl -sIL -o /dev/null -w '%{http_code}' --retry 3 --max-time 60 "$url")"
+            if [ "$code" != "200" ]; then
+              echo "::error::地址不可用 ($code): $url"
+              exit 1
+            fi
+            echo "OK  $code  $url"
+          }
+          check 'https://api.github.com/repos/git-for-windows/git/releases/latest'
+          check 'https://www.kernel.org/pub/software/scm/git/'
+
+      - name: 识别最新版本号
+        id: ver
+        run: |
+          set -euo pipefail
+          tag="$(curl -fsSL --retry 3 https://api.github.com/repos/git-for-windows/git/releases/latest | jq -r .tag_name)"
+          # 标签形如 v2.56.1.windows.2，文件名形如 Git-2.56.1.2-64-bit.exe
+          win_file_ver="$(printf '%s' "$tag" | sed -E 's/^v//; s/\.windows\././')"
+          version="$(printf '%s' "$win_file_ver" | cut -d. -f1-3)"
+          for f in "Git-${win_file_ver}-64-bit.exe" "Git-${win_file_ver}-arm64.exe"; do
+            url="https://github.com/git-for-windows/git/releases/download/${tag}/${f}"
+            [ "$(curl -sIL -o /dev/null -w '%{http_code}' --max-time 60 "$url")" = "200" ] || { echo "::error::地址不可用: $url"; exit 1; }
+          done
+          src="https://www.kernel.org/pub/software/scm/git/git-${version}.tar.xz"
+          [ "$(curl -sIL -o /dev/null -w '%{http_code}' --max-time 60 "$src")" = "200" ] || { echo "::error::地址不可用: $src"; exit 1; }
+          echo "tag_win=$tag" >> "$GITHUB_OUTPUT"
+          echo "win_file_ver=$win_file_ver" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=git-$version" >> "$GITHUB_OUTPUT"
+          echo "Git $version  Windows $tag"
+
+      - name: 若该版本已同步则跳过
+        id: gate
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [ "$FORCE" = "true" ]; then
+              echo "Release $TAG 已存在，force=true，将覆盖已有文件"
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+              echo "skip=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "Release $TAG 已存在，本次跳过"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 下载官方安装包
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          TAG_WIN: ${{ steps.ver.outputs.tag_win }}
+          WIN_FILE_VER: ${{ steps.ver.outputs.win_file_ver }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          dl() { curl -fL --retry 3 --retry-delay 5 -o "dist/$2" "$1"; }
+          dl "https://github.com/git-for-windows/git/releases/download/${TAG_WIN}/Git-${WIN_FILE_VER}-64-bit.exe" "git-windows-x86_64-setup.exe"
+          dl "https://github.com/git-for-windows/git/releases/download/${TAG_WIN}/Git-${WIN_FILE_VER}-arm64.exe" "git-windows-arm64-setup.exe"
+          dl "https://www.kernel.org/pub/software/scm/git/git-${VERSION}.tar.xz" "git-${VERSION}.tar.xz"
+          cd dist
+          sha256sum -- * > SHA256SUMS.txt
+          ls -lh
+          cat SHA256SUMS.txt
+
+      - name: 发布到 GitHub Releases
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          TAG_WIN: ${{ steps.ver.outputs.tag_win }}
+          EXISTS: ${{ steps.gate.outputs.exists }}
+        run: |
+          set -euo pipefail
+          notes="release-notes.md"
+          {
+            echo "## Git 安装包镜像"
+            echo
+            echo "- Git 版本：**${VERSION}**（Git for Windows ${TAG_WIN}）"
+            echo "- 同步时间：$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M')（北京时间）"
+            echo
+            echo "| 系统 | 安装包 | 文件 |"
+            echo "| --- | --- | --- |"
+            echo "| Windows | x86_64 安装程序 | git-windows-x86_64-setup.exe |"
+            echo "| Windows | ARM64 安装程序 | git-windows-arm64-setup.exe |"
+            echo "| Linux | 官方源码包 | git-${VERSION}.tar.xz |"
+            echo
+            echo "Windows 安装包来自 Git for Windows 官方 GitHub Releases，源码包来自 kernel.org，SHA-256 校验值见 **SHA256SUMS.txt**。"
+            echo "macOS 官方已不再提供独立安装包，请使用 Homebrew 或 Xcode 命令行工具安装。安装步骤请阅读仓库 README。"
+          } > "$notes"
+
+          if [ "$EXISTS" = "true" ]; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$notes" --latest
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
+              --title "Git $VERSION" \
+              --notes-file "$notes" --latest
+          fi
