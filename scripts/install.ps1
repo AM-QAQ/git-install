@@ -1,88 +1,62 @@
-﻿# Git 原生一键安装（Windows，使用 Git for Windows 官方安装包静默安装）
-# 远程执行（以管理员身份打开 PowerShell）: irm https://raw.githubusercontent.com/AM-QAQ/git-install/main/scripts/install.ps1 | iex
-# 可选环境变量:
-#   $env:GIT_VERSION        指定 Git for Windows 版本标签，如 v2.56.1.windows.2（默认自动获取最新版）
-#   $env:GIT_DOWNLOAD_URL   指定安装包下载地址（默认依次尝试华为云镜像、npmmirror 镜像、GitHub 官方）
-#   $env:GIT_USER_NAME / $env:GIT_USER_EMAIL  安装后自动写入全局 user.name / user.email（默认不修改）
-#   $env:USE_MIRROR = '0'   只使用 GitHub 官方地址下载
+# 首次安装 Git for Windows。GIT_VERSION 可指定官方标签，USE_MIRROR=0 禁用备用下载。
 & {
   $ErrorActionPreference = 'Stop'
-  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
   $ProgressPreference = 'SilentlyContinue'
-
-  function Info($m) { Write-Host "[Git] $m" -ForegroundColor Green }
-  function Die($m)  { Write-Host "[Git] 错误: $m" -ForegroundColor Red; throw $m }
-
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  if (Get-Command git.exe -ErrorAction SilentlyContinue) {
+    & git.exe --version
+    if ($LASTEXITCODE) { throw '已有 Git 但无法运行，请检查原来的安装' }
+    Write-Host 'Git 已安装，无需重复安装。'
+    return
+  }
+  if ((Test-Path "$env:ProgramFiles\Git") -or (Test-Path "$env:LOCALAPPDATA\Programs\Git") -or
+      (Test-Path 'HKLM:\SOFTWARE\GitForWindows') -or (Test-Path 'HKCU:\SOFTWARE\GitForWindows')) {
+    throw '检测到已有 Git，请检查原来的安装和 PATH。'
+  }
   $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
-  if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Die '请以管理员身份打开 PowerShell 后再运行本脚本'
+  if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw '请以管理员身份打开 PowerShell' }
+  $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+  $suffix = switch ($arch) {
+    'AMD64' { '64-bit' }
+    'ARM64' { 'arm64' }
+    default { throw '此脚本支持 x64 和 ARM64 系统' }
   }
-
-  $arch = $env:PROCESSOR_ARCHITECTURE
-  if ($env:PROCESSOR_ARCHITEW6432) { $arch = $env:PROCESSOR_ARCHITEW6432 }
-  $fileArch = if ($arch -eq 'ARM64') { 'arm64' } else { '64-bit' }
-
-  # 版本标签形如 v2.56.1.windows.2，文件名形如 Git-2.56.1.2-64-bit.exe
-  $tag = $env:GIT_VERSION
-  if (-not $tag) {
-    try {
-      $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/git-for-windows/git/releases/latest' -UseBasicParsing
-      $tag = $rel.tag_name
-    } catch { $tag = 'v2.56.1.windows.2' }
+  $ref = 'latest'
+  if ($env:GIT_VERSION) {
+    if ($env:GIT_VERSION -notmatch '^v\d+\.\d+\.\d+\.windows\.\d+\z') { throw '请指定 Git for Windows 正式发布标签' }
+    $ref = "tags/$env:GIT_VERSION"
   }
-  $ver = ($tag -replace '^v', '') -replace '\.windows\.', '.'
-  $file = "Git-$ver-$fileArch.exe"
-
-  if ($env:GIT_DOWNLOAD_URL) {
-    $urls = @($env:GIT_DOWNLOAD_URL)
-  } elseif ($env:USE_MIRROR -eq '0') {
-    $urls = @("https://github.com/git-for-windows/git/releases/download/$tag/$file")
-  } else {
-    $urls = @(
-      "https://mirrors.huaweicloud.com/git-for-windows/$tag/$file",
-      "https://registry.npmmirror.com/-/binary/git-for-windows/$tag/$file",
-      "https://github.com/git-for-windows/git/releases/download/$tag/$file"
-    )
+  $release = Invoke-RestMethod "https://api.github.com/repos/git-for-windows/git/releases/$ref" -UseBasicParsing
+  $assets = @($release.assets | Where-Object { $_.name -like "Git-*-$suffix.exe" })
+  if ($assets.Count -ne 1 -or $assets[0].digest -notmatch '^sha256:([a-f0-9]{64})$') { throw '无法确认官方安装包或校验值，请手动安装' }
+  $expected = $Matches[1]
+  $file = $assets[0].name
+  $tag = $release.tag_name
+  $urls = @($assets[0].browser_download_url)
+  if ($env:USE_MIRROR -ne '0') {
+    if ($env:GIT_DOWNLOAD_URL) { $urls += $env:GIT_DOWNLOAD_URL }
+    $urls += "https://mirrors.huaweicloud.com/git-for-windows/$tag/$file"
+    $urls += "https://registry.npmmirror.com/-/binary/git-for-windows/$tag/$file"
   }
-
-  $installer = Join-Path $env:TEMP $file
-  $downloaded = (Test-Path $installer) -and ((Get-Item $installer).Length -gt 10MB)
-  if (-not $downloaded) {
-    foreach ($u in $urls) {
-      try {
-        Info "下载 $u"
-        Invoke-WebRequest -Uri $u -OutFile $installer -UseBasicParsing
-        if ((Get-Item $installer).Length -gt 10MB) { $downloaded = $true; break }
-      } catch { Write-Host '[Git] 下载失败，尝试下一个地址' -ForegroundColor Yellow }
+  $installer = Join-Path $env:TEMP ("git-" + [guid]::NewGuid() + '.exe')
+  try {
+    $ok = $false
+    foreach ($url in $urls) {
+      Write-Host "正在下载 $url"
+      try { Invoke-WebRequest -Uri $url -OutFile $installer -UseBasicParsing -TimeoutSec 300 }
+      catch { Write-Warning "下载失败 $url"; continue }
+      if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $expected) { throw '校验失败，已停止安装' }
+      if ((Get-AuthenticodeSignature $installer).Status -ne 'Valid') { throw 'Git 安装包签名无效' }
+      $ok = $true
+      break
     }
-  }
-  if (-not $downloaded) { Die 'Git 安装包下载失败，可设置 $env:GIT_DOWNLOAD_URL 指定其他下载地址' }
-
-  Info '静默安装 Git for Windows（默认选项：PATH 使用推荐的 "Git from the command line and also from 3rd-party software"）'
-  $p = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT', '/NORESTART', '/NOCANCEL', '/SP-', '/SUPPRESSMSGBOXES' -Wait -PassThru
-  if ($p.ExitCode -ne 0) { Die "Git 安装程序退出码: $($p.ExitCode)" }
-  Remove-Item $installer -Force -ErrorAction SilentlyContinue
-
-  # 刷新当前会话 PATH
-  $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
-  $git = Join-Path $env:ProgramFiles 'Git\cmd\git.exe'
-  if (-not (Test-Path $git)) { $git = 'git' }
-  & $git --version
-  if ($LASTEXITCODE -ne 0) { Die 'git 安装后无法运行' }
-
-  if ($env:GIT_USER_NAME)  { & $git config --global user.name $env:GIT_USER_NAME;  Info "已设置 user.name = $env:GIT_USER_NAME" }
-  if ($env:GIT_USER_EMAIL) { & $git config --global user.email $env:GIT_USER_EMAIL; Info "已设置 user.email = $env:GIT_USER_EMAIL" }
-  $name  = (& $git config --global user.name)  2>$null
-  $email = (& $git config --global user.email) 2>$null
-
-  Write-Host ''
-  Write-Host '==================== Git 安装完成 ===================='
-  Write-Host "  版本      : $(& $git --version)"
-  if ($name)  { Write-Host "  user.name : $name" }  else { Write-Host '  user.name : （未设置）' }
-  if ($email) { Write-Host "  user.email: $email" } else { Write-Host '  user.email: （未设置）' }
-  Write-Host ''
-  Write-Host '  首次使用请新开一个终端（Git Bash / PowerShell / 命令提示符），配置提交身份:'
-  Write-Host '    git config --global user.name "你的名字"'
-  Write-Host '    git config --global user.email "你的邮箱"'
-  Write-Host '======================================================'
+    if (-not $ok) { throw '下载失败，请检查网络或手动安装' }
+    $proc = Start-Process $installer -ArgumentList '/VERYSILENT','/NORESTART','/NOCANCEL','/SP-','/SUPPRESSMSGBOXES' -Wait -PassThru
+    if ($proc.ExitCode) { throw "Git 安装失败，退出码 $($proc.ExitCode)" }
+  } finally { Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue }
+  $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+  if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) { throw '找不到 Git，请检查安装时的 PATH 选项' }
+  & git.exe --version
+  if ($LASTEXITCODE) { throw 'Git 验证失败' }
+  Write-Host 'Git 安装成功！'
 }

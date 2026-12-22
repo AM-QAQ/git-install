@@ -2,7 +2,7 @@ name: 同步 Git 官方安装包
 
 on:
   schedule:
-    # 每两周（每月 1 日、15 日北京时间 10:00）检查官方版本
+    # 每月两次检查官方版本（1 日、15 日北京时间 10:00）
     - cron: '0 2 1,15 * *'
   workflow_dispatch:
     inputs:
@@ -45,20 +45,24 @@ jobs:
         id: ver
         run: |
           set -euo pipefail
-          tag="$(curl -fsSL --retry 3 https://api.github.com/repos/git-for-windows/git/releases/latest | jq -r .tag_name)"
-          # 标签形如 v2.56.1.windows.2，文件名形如 Git-2.56.1.2-64-bit.exe
-          win_file_ver="$(printf '%s' "$tag" | sed -E 's/^v//; s/\.windows\././')"
-          version="$(printf '%s' "$win_file_ver" | cut -d. -f1-3)"
-          for f in "Git-${win_file_ver}-64-bit.exe" "Git-${win_file_ver}-arm64.exe"; do
-            url="https://github.com/git-for-windows/git/releases/download/${tag}/${f}"
-            [ "$(curl -sIL -o /dev/null -w '%{http_code}' --max-time 60 "$url")" = "200" ] || { echo "::error::地址不可用: $url"; exit 1; }
+          curl -fsSL --retry 3 https://api.github.com/repos/git-for-windows/git/releases/latest -o release.json
+          tag=$(jq -er .tag_name release.json)
+          [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)\.windows\.[0-9]+$ ]] || exit 1
+          version="${BASH_REMATCH[1]}"
+          for arch in 64-bit arm64; do
+            asset=$(jq -ce --arg suffix "-$arch.exe" '
+              [.assets[] | select(.name | startswith("Git-") and endswith($suffix))]
+              | if length == 1 then .[0] else error("missing or duplicate installer") end' release.json)
+            url=$(jq -er .browser_download_url <<<"$asset")
+            digest=$(jq -er .digest <<<"$asset")
+            [[ "$url" == "https://github.com/git-for-windows/git/releases/download/$tag/"* ]] || exit 1
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
+            printf '%s\n' "$url" > "$arch.url"
+            printf '%s\n' "${digest#sha256:}" > "$arch.sha256"
           done
-          src="https://www.kernel.org/pub/software/scm/git/git-${version}.tar.xz"
-          [ "$(curl -sIL -o /dev/null -w '%{http_code}' --max-time 60 "$src")" = "200" ] || { echo "::error::地址不可用: $src"; exit 1; }
           echo "tag_win=$tag" >> "$GITHUB_OUTPUT"
-          echo "win_file_ver=$win_file_ver" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=git-$version" >> "$GITHUB_OUTPUT"
+          echo "tag=git-${tag#v}" >> "$GITHUB_OUTPUT"
           echo "Git $version  Windows $tag"
 
       - name: 若该版本已同步则跳过
@@ -84,15 +88,16 @@ jobs:
       - name: 下载官方安装包
         if: steps.gate.outputs.skip != 'true'
         env:
-          TAG_WIN: ${{ steps.ver.outputs.tag_win }}
-          WIN_FILE_VER: ${{ steps.ver.outputs.win_file_ver }}
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p dist
           dl() { curl -fL --retry 3 --retry-delay 5 -o "dist/$2" "$1"; }
-          dl "https://github.com/git-for-windows/git/releases/download/${TAG_WIN}/Git-${WIN_FILE_VER}-64-bit.exe" "git-windows-x86_64-setup.exe"
-          dl "https://github.com/git-for-windows/git/releases/download/${TAG_WIN}/Git-${WIN_FILE_VER}-arm64.exe" "git-windows-arm64-setup.exe"
+          for arch in 64-bit arm64; do
+            name="git-windows-${arch/64-bit/x86_64}-setup.exe"
+            dl "$(cat "$arch.url")" "$name"
+            printf '%s  %s\n' "$(cat "$arch.sha256")" "dist/$name" | sha256sum -c -
+          done
           dl "https://www.kernel.org/pub/software/scm/git/git-${VERSION}.tar.xz" "git-${VERSION}.tar.xz"
           cd dist
           sha256sum -- * > SHA256SUMS.txt
@@ -130,6 +135,6 @@ jobs:
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$notes" --latest
           else
             gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
-              --title "Git $VERSION" \
+              --title "Git $VERSION (Windows $TAG_WIN)" \
               --notes-file "$notes" --latest
           fi

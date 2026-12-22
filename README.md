@@ -1,139 +1,91 @@
-# git-install
+# Git 安装教程
 
-<p align="center"><a href="#一一键安装脚本"><b>一键安装脚本</b></a> &nbsp;|&nbsp; <a href="#二手动安装"><b>手动安装</b></a> &nbsp;|&nbsp; <a href="#windows-安装"><b>Windows</b></a> &nbsp;|&nbsp; <a href="#macos-安装"><b>macOS</b></a> &nbsp;|&nbsp; <a href="#linux-安装"><b>Linux</b></a></p>
+**只选一种方式。** 选你的系统，复制命令一键安装。想自己操作就展开对应的手动步骤。
 
-## 一、一键安装脚本
+[Windows](#windows) · [macOS](#macos) · [Linux](#linux) · [安装遇到问题](#安装遇到问题)
 
-### Windows
+适合个人电脑首次安装。已装过请先按手动步骤末尾的方法验证。配图仅供参考。
 
-以**管理员身份**打开 PowerShell：
+## Windows
+
+按 `Win + S`，搜索 `PowerShell`，点击 **以管理员身份运行 → 是**。复制下面的命令，粘贴并按回车。
 
 ```powershell
 irm https://raw.githubusercontent.com/AM-QAQ/git-install/main/scripts/install.ps1 | iex
 ```
 
-### macOS
+看到 **`git version` 和版本号** 就成功了。
+
+<details>
+<summary>展开 Windows 手动安装步骤</summary>
+
+不确定电脑类型？按 `Win + S` 搜索并打开 **系统信息**，查看 **系统类型**。
+
+1. 下载 [Git 安装程序（大多数 Intel / AMD 电脑）](../../releases/latest/download/git-windows-x86_64-setup.exe)。只有 ARM 电脑才选 [ARM64 版](../../releases/latest/download/git-windows-arm64-setup.exe)。
+2. 双击下载的文件，保持默认选项，点击 **Next**。在 **Adjusting your PATH environment** 页，确认选中图中的中间一项。
+3. 点击 **Install → Finish** 完成安装。
+
+![Git 安装程序的 PATH 选项](assets/win-step1-setup.png)
+
+关掉原来的终端，按 `Win + R`，输入 `cmd` 并回车，再运行 `git --version`。看到 **`git version` 和版本号** 就成功了。
+
+![Git 版本号示例](assets/win-step2-verify.png)
+
+</details>
+
+## macOS
+
+按 `Command + 空格`，输入「终端」并回车。粘贴命令并回车。如需密码，输入电脑登录密码并回车，输入时不显示字符。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/AM-QAQ/git-install/main/scripts/install.sh | bash
 ```
 
-### Linux
+如果出现弹窗，请点 **安装**。完成后新开终端，运行 `git --version`。看到 **`git version` 和版本号** 就成功了。
+
+<details>
+<summary>展开 macOS 手动安装步骤</summary>
+
+在终端运行 `xcode-select --install`。在弹窗中点击 **安装**，等待安装结束。如果提示工具已安装，直接验证即可。
+
+关闭并重新打开终端，运行 `git --version`。看到 **`git version` 和版本号** 就成功了。
+
+</details>
+
+## Linux
+
+适用于 Ubuntu / Debian。打开终端（Ubuntu 可按 `Ctrl + Alt + T`）。粘贴命令并回车。如需密码，输入电脑登录密码并回车，输入时不显示字符。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/AM-QAQ/git-install/main/scripts/install.sh | sudo bash
 ```
 
-> 无需下载仓库，自动安装 Git；安装完成后按提示配置 `user.name` 和 `user.email`。
+看到 **`git version` 和版本号** 就成功了。
 
----
+<details>
+<summary>展开 Linux 手动安装步骤</summary>
 
-## 二、手动安装
-
-### 下载安装包
-
-| 系统 | 安装包 | 下载 |
-| --- | --- | --- |
-| Windows | x86_64 安装程序 | [git-windows-x86_64-setup.exe](../../releases/latest/download/git-windows-x86_64-setup.exe) |
-| Windows | ARM64 安装程序 | [git-windows-arm64-setup.exe](../../releases/latest/download/git-windows-arm64-setup.exe) |
-| Linux | 官方源码包 | [前往 Releases](../../releases/latest) |
-
-> 安装包由 GitHub Actions 每两周（每月 1 日、15 日 10:00）自动检查 Git 官方更新并同步到 [Releases](../../releases/latest)，无更新自动跳过。macOS 官方已不再提供独立安装包，请按下方步骤使用命令行工具或 Homebrew 安装。
-
----
-
-## Windows 安装
-
-### 第 1 步：运行安装程序
-
-双击 `git-windows-x86_64-setup.exe`（ARM 电脑用 `git-windows-arm64-setup.exe`），之后一路点击 **Next**。以下几个页面保持默认即可：
-
-- **Choosing the default editor**：默认编辑器，保持 **Vim** 或改选自己熟悉的编辑器（如 Visual Studio Code）。
-- **Adjusting the name of the initial branch**：初始分支名，保持默认。
-- **Adjusting your PATH environment**：保持推荐项 **Git from the command line and also from 3rd-party software**，这样在命令提示符、PowerShell 和其他软件中都能直接使用 `git`。
-- **Configuring the line ending conversions**：保持 **Checkout Windows-style, commit Unix-style line endings**。
-
-最后点击 **Install**，完成后点击 **Finish**。
-
-![Windows：Git 安装向导的 PATH 选项](assets/win-step1-setup.png)
-
-### 第 2 步：验证安装
-
-新开一个 PowerShell 或命令提示符（已打开的窗口不会读取新的 PATH），运行：
-
-```powershell
-git --version
-```
-
-显示 `git version 2.x.x.windows.x` 即安装成功。
-
-![Windows：验证 Git 安装](assets/win-step2-verify.png)
-
-### 第 3 步：配置用户名和邮箱
-
-每次提交都会记录这里设置的名字和邮箱：
-
-```bash
-git config --global user.name "你的名字"
-git config --global user.email "你的邮箱"
-git config --global --list
-```
-
-![Windows：配置 Git 用户名和邮箱](assets/win-step3-config.png)
-
----
-
-## macOS 安装
-
-### 第 1 步：安装 Git
-
-在「终端」中运行下面任意一种方式：
-
-方式一，安装 Apple 的 Xcode 命令行工具（自带 Git），在弹出的窗口中点击 **安装**：
-
-```bash
-xcode-select --install
-```
-
-方式二，使用 Homebrew 安装最新版 Git：
-
-```bash
-brew install git
-```
-
-![macOS：安装 Git](assets/mac-step1-install.png)
-
-### 第 2 步：验证并配置用户名和邮箱
-
-```bash
-git --version
-git config --global user.name "你的名字"
-git config --global user.email "你的邮箱"
-```
-
-![macOS：验证并配置 Git](assets/mac-step2-config.png)
-
----
-
-## Linux 安装
-
-### 第 1 步：安装 Git
-
-以 Ubuntu / Debian 为例：
+在终端逐行运行。
 
 ```bash
 sudo apt update
 sudo apt install -y git
-```
-
-CentOS / RHEL / Fedora 使用 `sudo dnf install -y git`。
-
-### 第 2 步：验证并配置用户名和邮箱
-
-```bash
 git --version
-git config --global user.name "你的名字"
-git config --global user.email "你的邮箱"
 ```
 
-![Linux：安装、验证并配置 Git](assets/linux-step1-install.png)
+看到 **`git version` 和版本号** 就成功了。
+
+</details>
+
+## 安装遇到问题
+
+<details>
+<summary>点击查看解决方法</summary>
+
+**找不到 git**　关闭所有终端并重新打开，用 `git --version` 验证。Windows 请检查手动安装图中的 PATH 选项。Mac 请等待命令行工具安装完成。
+
+**脚本下载失败**　可展开对应系统的手动步骤。Ubuntu / Debian 提示没有 `curl` 时，先运行 `sudo apt update && sudo apt install -y curl`。
+
+</details>
+
+[安装包下载](../../releases/latest) · 每月两次自动检查官方更新，有新版本时同步安装包。
